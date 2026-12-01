@@ -1,0 +1,15 @@
+# Dados da empresa: nunca versionar
+*.xls
+*.xlsx
+*.pdf
+*.png
+*.exe
+entrada/
+fichas/
+normas/
+dados/
+# Arquivos gerados pelo fluxo
+n8n/novos.json
+n8n/resultado.json
+# Instruções locais do Claude Code
+CLAUDE.md

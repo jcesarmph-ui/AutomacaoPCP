@@ -1,0 +1,284 @@
+{
+  "name": "Conferir plano Itaesbra",
+  "nodes": [
+    {
+      "parameters": {},
+      "id": "a1000000-0000-4000-8000-000000000001",
+      "name": "Inicio",
+      "type": "n8n-nodes-base.manualTrigger",
+      "typeVersion": 1,
+      "position": [
+        0,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "read",
+        "fileSelector": "C:/Users/rodrigo.lima/Projetos/FICHA DE CADASTRO AUTOMATICA/Lista de Numeração Bobina Mãe e Filha - ITAESBRA.xls",
+        "options": {}
+      },
+      "id": "a1000000-0000-4000-8000-000000000002",
+      "name": "Abrir planilha Itaesbra",
+      "type": "n8n-nodes-base.readWriteFile",
+      "typeVersion": 1,
+      "position": [
+        220,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "xls",
+        "options": {
+          "sheetName": "Lista de Numeração-Bobina Filha"
+        }
+      },
+      "id": "a1000000-0000-4000-8000-000000000003",
+      "name": "Ler Bobina Filha",
+      "type": "n8n-nodes-base.extractFromFile",
+      "typeVersion": 1,
+      "position": [
+        440,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "read",
+        "fileSelector": "C:/Users/rodrigo.lima/Projetos/FICHA DE CADASTRO AUTOMATICA/entrada/*.pdf",
+        "options": {}
+      },
+      "id": "a1000000-0000-4000-8000-000000000004",
+      "name": "Abrir PDFs da entrada",
+      "type": "n8n-nodes-base.readWriteFile",
+      "typeVersion": 1,
+      "position": [
+        660,
+        0
+      ],
+      "executeOnce": true
+    },
+    {
+      "parameters": {
+        "operation": "pdf",
+        "options": {}
+      },
+      "id": "a1000000-0000-4000-8000-000000000005",
+      "name": "Ler texto do PDF",
+      "type": "n8n-nodes-base.extractFromFile",
+      "typeVersion": 1,
+      "position": [
+        880,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "// Junta os codigos ja cadastrados (1a coluna da aba Bobina Filha) com o N.No. MG\nconst cadastrados = {};\nfor (const linha of $('Ler Bobina Filha').all()) {\n  const valores = Object.values(linha.json);\n  const codigo = String(valores[0] ?? '').trim().toUpperCase();\n  if (codigo) cadastrados[codigo] = String(valores[1] ?? '').trim();\n}\n\n// Para cada PDF: acha os codigos MOxx0000 (MORL, MOBL, MOTR...) e confere\nconst pdfs = $('Abrir PDFs da entrada').all();\nconst saida = [];\n$input.all().forEach((pdf, i) => {\n  const arquivo = pdfs[i]?.binary?.data?.fileName ?? `PDF ${i + 1}`;\n  const texto = String(pdf.json.text ?? '');\n  const codigos = [...new Set(texto.match(/\\bMO[A-Z]{1,3}P?\\d{3,5}\\b/g) ?? [])];\n  if (codigos.length === 0) {\n    saida.push({ json: { arquivo, codigo: '-', situacao: 'NENHUM CODIGO ENCONTRADO NO PDF', nno_mg: '' } });\n  }\n  for (const codigo of codigos) {\n    const nno = cadastrados[codigo];\n    saida.push({ json: {\n      arquivo,\n      codigo,\n      situacao: nno ? 'JA CADASTRADO' : 'PRECISA CADASTRAR',\n      nno_mg: nno ?? ''\n    } });\n  }\n});\nreturn saida;"
+      },
+      "id": "a1000000-0000-4000-8000-000000000006",
+      "name": "Conferir codigos",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1100,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "// Para cada codigo \"PRECISA CADASTRAR\", acha a linha dele no texto do plano\n// e separa: descricao, material, espessura/largura/comprimento com tolerancias.\nconst textos = $('Ler texto do PDF').all();\nconst pdfs = $('Abrir PDFs da entrada').all();\nconst num = s => Number(String(s).replace(/\\./g, '').replace(',', '.'));\nconst saida = [];\n\nfor (const item of $input.all()) {\n  if (item.json.situacao !== 'PRECISA CADASTRAR') continue;\n  const codigo = item.json.codigo;\n  const i = pdfs.findIndex(p => (p.binary?.data?.fileName ?? '') === item.json.arquivo);\n  const texto = String(textos[Math.max(i, 0)].json.text ?? '');\n  const bobina_mae = (texto.match(/\\bBB-\\d+\\b/) ?? [''])[0];\n\n  // Linha do item: \"MOBL0157 345 B.TRAP. GMW...-CR420LA (ESP.1,20±0,06X345,0±0,3X565,0±0,3) 3 99% ...\"\n  const linha = texto.split('\\n').find(l => l.trim().startsWith(codigo + ' ')) ?? '';\n  const m = linha.match(/^\\S+\\s+[\\d.,]+\\s+(.*?)\\s*\\((?:ESP\\.?)?\\s*([^)]*)\\)/i);\n  const problema = motivo => saida.push({ json: { codigo, arquivo: item.json.arquivo, problema: motivo, linha } });\n  if (!m) { problema('linha do item nao encontrada ou sem dimensoes entre parenteses'); continue; }\n\n  let descricao = m[1].trim().replace(/^B\\.?\\s*TRAP\\.?/i, 'Trapézio');\n  const medidas = m[2].split(/X/i).map(parte => {\n    const d = parte.trim().match(/^([\\d.,]+)\\s*(?:(?:±|\\+\\/-|\\+-)\\s*([\\d.,]+)|\\+\\s*([\\d.,]+)\\s*-\\s*([\\d.,]+))?/);\n    if (!d) return null;\n    if (d[2]) return { valor: num(d[1]), sup: num(d[2]), inf: num(d[2]) };\n    if (d[3]) return { valor: num(d[1]), sup: num(d[3]), inf: num(d[4]) };\n    return { valor: num(d[1]), sup: null, inf: null };\n  });\n\n  if (medidas.length > 3) { problema('Trapezio (2 comprimentos): cadastrar a mao por enquanto'); continue; }\n  if (medidas.length < 2 || medidas.some(x => !x || x.sup === null)) { problema('falta medida ou tolerancia no plano'); continue; }\n\n  // Material = ultima palavra da descricao (sem \" - 70/70\" e sem a norma \"GMW3032M-ST-S-\")\n  let material = descricao.split(' - ')[0].trim().split(/\\s+/).pop();\n  if (/^[A-Z]+\\d+[A-Z]*-/.test(material)) material = material.split('-').pop();\n\n  const [esp, larg, comp] = medidas;\n  saida.push({ json: {\n    codigo, arquivo: item.json.arquivo, bobina_mae, descricao, material,\n    espessura: esp.valor, esp_tol_sup: esp.sup, esp_tol_inf: esp.inf,\n    largura: larg.valor, larg_tol_sup: larg.sup, larg_tol_inf: larg.inf,\n    comprimento: comp ? comp.valor : null, comp_tol_sup: comp ? comp.sup : null, comp_tol_inf: comp ? comp.inf : null,\n  } });\n}\nreturn saida;\n"
+      },
+      "id": "a1000000-0000-4000-8000-000000000007",
+      "name": "Montar cadastro",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1320,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "toJson",
+        "mode": "once",
+        "options": {}
+      },
+      "id": "a1000000-0000-4000-8000-000000000008",
+      "name": "Converter para JSON",
+      "type": "n8n-nodes-base.convertToFile",
+      "typeVersion": 1.1,
+      "position": [
+        1540,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "write",
+        "fileName": "C:/Users/rodrigo.lima/Projetos/FICHA DE CADASTRO AUTOMATICA/n8n/novos.json",
+        "options": {}
+      },
+      "id": "a1000000-0000-4000-8000-000000000009",
+      "name": "Salvar novos.json",
+      "type": "n8n-nodes-base.readWriteFile",
+      "typeVersion": 1,
+      "position": [
+        1760,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "command": "powershell -NoProfile -ExecutionPolicy Bypass -File \"C:/Users/rodrigo.lima/Projetos/FICHA DE CADASTRO AUTOMATICA/n8n/cadastrar_itaesbra.ps1\""
+      },
+      "id": "a1000000-0000-4000-8000-0000000000010",
+      "name": "Cadastrar na planilha",
+      "type": "n8n-nodes-base.executeCommand",
+      "typeVersion": 1,
+      "position": [
+        1980,
+        0
+      ],
+      "executeOnce": true
+    },
+    {
+      "parameters": {
+        "fromEmail": "PREENCHER",
+        "toEmail": "PREENCHER",
+        "subject": "Itaesbra: item novo cadastrado na Lista de Numeração",
+        "emailFormat": "text",
+        "text": "Itens cadastrados automaticamente na aba Bobina Filha:\n\n{{ $json.stdout }}\n\nConferir: material e N.No. da bobina-mãe (coluna S ficou em branco).",
+        "options": {}
+      },
+      "id": "a1000000-0000-4000-8000-0000000000011",
+      "name": "Avisar por e-mail",
+      "type": "n8n-nodes-base.emailSend",
+      "typeVersion": 2.1,
+      "position": [
+        2200,
+        0
+      ],
+      "executeOnce": true,
+      "notes": "Desativado ate existir conta de e-mail das automacoes (SMTP) na VM.",
+      "disabled": true
+    }
+  ],
+  "connections": {
+    "Inicio": {
+      "main": [
+        [
+          {
+            "node": "Abrir planilha Itaesbra",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Abrir planilha Itaesbra": {
+      "main": [
+        [
+          {
+            "node": "Ler Bobina Filha",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Ler Bobina Filha": {
+      "main": [
+        [
+          {
+            "node": "Abrir PDFs da entrada",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Abrir PDFs da entrada": {
+      "main": [
+        [
+          {
+            "node": "Ler texto do PDF",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Ler texto do PDF": {
+      "main": [
+        [
+          {
+            "node": "Conferir codigos",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Conferir codigos": {
+      "main": [
+        [
+          {
+            "node": "Montar cadastro",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Montar cadastro": {
+      "main": [
+        [
+          {
+            "node": "Converter para JSON",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Converter para JSON": {
+      "main": [
+        [
+          {
+            "node": "Salvar novos.json",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Salvar novos.json": {
+      "main": [
+        [
+          {
+            "node": "Cadastrar na planilha",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Cadastrar na planilha": {
+      "main": [
+        [
+          {
+            "node": "Avisar por e-mail",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "pinData": {}
+}
