@@ -1,0 +1,325 @@
+{
+  "name": "Leitor de planos Itaesbra (teste)",
+  "nodes": [
+    {
+      "parameters": {
+        "triggerOn": "folder",
+        "path": "//mgserver/MG CENTRO DE SERVIÇOS/PCP/teste leitor de planos/1 - Novos",
+        "events": [
+          "add"
+        ],
+        "options": {
+          "awaitWriteFinish": true,
+          "usePolling": true,
+          "depth": 0
+        }
+      },
+      "id": "b2000000-0000-4000-8000-000000000001",
+      "name": "Chegou plano na pasta",
+      "type": "n8n-nodes-base.localFileTrigger",
+      "typeVersion": 1,
+      "position": [
+        220,
+        0
+      ],
+      "notes": "Dispara quando um arquivo novo cai em \"1 - Novos\". Use Polling: sem ele o Windows dá erro EBUSY."
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": false,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "c1",
+              "leftValue": "={{ $json.path }}",
+              "rightValue": ".pdf",
+              "operator": {
+                "type": "string",
+                "operation": "endsWith"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "b2000000-0000-4000-8000-000000000002",
+      "name": "É PDF?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        440,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "read",
+        "fileSelector": "//mgserver/MG CENTRO DE SERVIÇOS/ENGENHARIA/Códigos - Clientes e MG/030 - ITAESBRA/Lista de Numeração Bobina Mãe e Filha - ITAESBRA.xls",
+        "options": {}
+      },
+      "id": "b2000000-0000-4000-8000-000000000003",
+      "name": "Abrir planilha Itaesbra (só leitura)",
+      "type": "n8n-nodes-base.readWriteFile",
+      "typeVersion": 1,
+      "position": [
+        660,
+        0
+      ],
+      "notes": "Só lê a planilha original da rede: nada é gravado nela."
+    },
+    {
+      "parameters": {
+        "operation": "xls",
+        "options": {
+          "sheetName": "Lista de Numeração-Bobina Filha"
+        }
+      },
+      "id": "b2000000-0000-4000-8000-000000000004",
+      "name": "Ler Bobina Filha",
+      "type": "n8n-nodes-base.extractFromFile",
+      "typeVersion": 1,
+      "position": [
+        880,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "read",
+        "fileSelector": "={{ $('Chegou plano na pasta').first().json.path.replace(/\\\\/g, '/') }}",
+        "options": {}
+      },
+      "id": "b2000000-0000-4000-8000-000000000005",
+      "name": "Abrir o plano",
+      "type": "n8n-nodes-base.readWriteFile",
+      "typeVersion": 1,
+      "position": [
+        1100,
+        0
+      ],
+      "executeOnce": true
+    },
+    {
+      "parameters": {
+        "operation": "pdf",
+        "options": {}
+      },
+      "id": "b2000000-0000-4000-8000-000000000006",
+      "name": "Ler texto do PDF",
+      "type": "n8n-nodes-base.extractFromFile",
+      "typeVersion": 1,
+      "position": [
+        1320,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "// Confere os códigos do plano que chegou na pasta \"1 - Novos\" contra a aba Bobina Filha\n// da planilha original da Itaesbra (só leitura) e decide para qual pasta o PDF vai.\nconst PASTA = '//mgserver/MG CENTRO DE SERVIÇOS/PCP/teste leitor de planos';\n\n// Códigos já cadastrados (1ª coluna da aba Bobina Filha) com o N.No. MG (2ª coluna)\nconst cadastrados = {};\nfor (const linha of $('Ler Bobina Filha').all()) {\n  const valores = Object.values(linha.json);\n  const codigo = String(valores[0] ?? '').trim().toUpperCase();\n  if (codigo) cadastrados[codigo] = String(valores[1] ?? '').trim();\n}\n\nconst plano = $('Abrir o plano').first();\nconst arquivo = plano.binary?.data?.fileName ?? 'plano.pdf';\nconst texto = String($('Ler texto do PDF').first().json.text ?? '');\nconst codigos = [...new Set(texto.match(/\\bMO[A-Z]{1,3}P?\\d{3,5}\\b/g) ?? [])];\n\nconst ja = codigos.filter(c => cadastrados[c]).map(c => `${c} (${cadastrados[c]})`);\nconst faltam = codigos.filter(c => !cadastrados[c]);\n\nlet situacao, pasta;\nif (codigos.length === 0) {\n  situacao = 'CONFERIR: nenhum código MORL/MOBL/MOTR encontrado no PDF';\n  pasta = '3 - Precisa cadastrar';\n} else if (faltam.length > 0) {\n  situacao = 'PRECISA CADASTRAR';\n  pasta = '3 - Precisa cadastrar';\n} else {\n  situacao = 'JÁ CADASTRADO';\n  pasta = '2 - Já cadastrado';\n}\n\nconst agora = new Date().toLocaleString('pt-BR', { timeZone: 'America/Sao_Paulo' });\nconst relatorio = [\n  `Plano: ${arquivo}`,\n  `Conferido em: ${agora}`,\n  `Resultado: ${situacao}`,\n  '',\n  `Precisam cadastrar: ${faltam.length ? faltam.join(', ') : 'nenhum'}`,\n  `Já cadastrados: ${ja.length ? ja.join(', ') : 'nenhum'}`,\n].join('\\r\\n');\n\n// Caminhos no formato do Windows (\\\\mgserver\\...) para o comando que move o PDF\nconst win = p => p.replace(/\\//g, '\\\\').replace(/'/g, \"''\");\nreturn [{ json: {\n  arquivo,\n  situacao,\n  precisam_cadastrar: faltam.join(', '),\n  ja_cadastrados: ja.join(', '),\n  precisa_aviso: pasta === '3 - Precisa cadastrar',\n  origem_win: win(`${PASTA}/1 - Novos/${arquivo}`),\n  destino_win: win(`${PASTA}/${pasta}/${arquivo}`),\n  aviso_caminho: `${PASTA}/${pasta}/${arquivo.replace(/\\.pdf$/i, '')} - O QUE FALTA.txt`,\n  relatorio,\n} }];\n"
+      },
+      "id": "b2000000-0000-4000-8000-000000000007",
+      "name": "Conferir códigos",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1540,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "command": "=powershell -NoProfile -Command \"Move-Item -LiteralPath '{{ $json.origem_win }}' -Destination '{{ $json.destino_win }}' -Force\""
+      },
+      "id": "b2000000-0000-4000-8000-000000000008",
+      "name": "Mover o plano",
+      "type": "n8n-nodes-base.executeCommand",
+      "typeVersion": 1,
+      "position": [
+        1760,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": false,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "c8",
+              "leftValue": "={{ $json.precisa_aviso }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "b2000000-0000-4000-8000-000000000009",
+      "name": "Precisa cadastrar?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        1760,
+        200
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "toText",
+        "sourceProperty": "relatorio",
+        "options": {
+          "fileName": "aviso.txt"
+        }
+      },
+      "id": "b2000000-0000-4000-8000-000000000010",
+      "name": "Montar texto do aviso",
+      "type": "n8n-nodes-base.convertToFile",
+      "typeVersion": 1.1,
+      "position": [
+        1980,
+        200
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "write",
+        "fileName": "={{ $('Conferir códigos').first().json.aviso_caminho }}",
+        "options": {}
+      },
+      "id": "b2000000-0000-4000-8000-000000000011",
+      "name": "Salvar aviso na pasta",
+      "type": "n8n-nodes-base.readWriteFile",
+      "typeVersion": 1,
+      "position": [
+        2200,
+        200
+      ]
+    }
+  ],
+  "connections": {
+    "Chegou plano na pasta": {
+      "main": [
+        [
+          {
+            "node": "É PDF?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "É PDF?": {
+      "main": [
+        [
+          {
+            "node": "Abrir planilha Itaesbra (só leitura)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Abrir planilha Itaesbra (só leitura)": {
+      "main": [
+        [
+          {
+            "node": "Ler Bobina Filha",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Ler Bobina Filha": {
+      "main": [
+        [
+          {
+            "node": "Abrir o plano",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Abrir o plano": {
+      "main": [
+        [
+          {
+            "node": "Ler texto do PDF",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Ler texto do PDF": {
+      "main": [
+        [
+          {
+            "node": "Conferir códigos",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Conferir códigos": {
+      "main": [
+        [
+          {
+            "node": "Mover o plano",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Precisa cadastrar?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Precisa cadastrar?": {
+      "main": [
+        [
+          {
+            "node": "Montar texto do aviso",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Montar texto do aviso": {
+      "main": [
+        [
+          {
+            "node": "Salvar aviso na pasta",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "pinData": {}
+}
