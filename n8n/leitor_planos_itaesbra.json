@@ -46,7 +46,9 @@
           ],
           "combinator": "and"
         },
-        "options": {}
+        "options": {
+          "ignoreCase": true
+        }
       },
       "id": "b2000000-0000-4000-8000-000000000002",
       "name": "É PDF?",
@@ -168,7 +170,9 @@
           ],
           "combinator": "and"
         },
-        "options": {}
+        "options": {
+          "ignoreCase": true
+        }
       },
       "id": "b2000000-0000-4000-8000-000000000009",
       "name": "Precisa cadastrar?",
@@ -321,5 +325,6 @@
   "settings": {
     "executionOrder": "v1"
   },
-  "pinData": {}
+  "pinData": {},
+  "id": "FVjKccFOwD9PBYnt"
 }

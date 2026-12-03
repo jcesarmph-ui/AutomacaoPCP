@@ -19,7 +19,8 @@ const se = (leftValue, operator, rightValue = '') => ({
     conditions: [{ id: `c${n}`, leftValue, rightValue, operator }],
     combinator: 'and',
   },
-  options: {},
+  // Ignore Case: '.PDF' maiúsculo também vale
+  options: { ignoreCase: true },
 });
 
 const nos = [
@@ -82,6 +83,7 @@ const fluxo = {
   connections: ligacoes,
   settings: { executionOrder: 'v1' },
   pinData: {},
+  id: 'FVjKccFOwD9PBYnt', // mesmo id do fluxo no n8n local: importar de novo substitui
 };
 fs.writeFileSync(path.join(__dirname, 'leitor_planos_itaesbra.json'), JSON.stringify(fluxo, null, 2) + '\n');
 console.log('Gerado n8n/leitor_planos_itaesbra.json com', nos.length, 'blocos');
