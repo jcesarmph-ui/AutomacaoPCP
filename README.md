@@ -23,7 +23,7 @@ vira, sozinho, linha na planilha de acompanhamento e conferência de cadastro.**
 ---
 
 ## 🧭 Navegação
-[Visão Geral](#-visão-geral) · [Leitor de planos](#-leitor-de-planos-pela-pasta-da-rede) · [Planilha de planos](#-planilha-de-acompanhamento-de-planos) · [Cadastro completo](#️-como-funciona-cadastro-completo) · [Regras de leitura](#-regras-de-leitura-do-plano) · [Arquitetura](#️-arquitetura) · [Roteiro](#️-roteiro) · [Histórico](#-histórico)
+[Visão Geral](#-visão-geral) · [Leitor de planos](#-leitor-de-planos-pela-pasta-da-rede) · [Planilha de planos](#-planilha-de-acompanhamento-de-planos) · [Cadastro completo](#️-como-funciona-cadastro-completo) · [Regras de leitura](#-regras-de-leitura-do-plano) · [Arquitetura](#️-arquitetura) · [Roteiro](#️-roteiro)
 
 ## 🔎 Visão Geral
 
@@ -225,13 +225,6 @@ flowchart TB
 
 Decisões registradas em [`docs/decisoes/`](docs/decisoes/).
 
-## 🛠️ Como foi desenvolvido
-- Desenvolvido com **Claude Code**, bloco a bloco, com cada etapa do fluxo testada antes da próxima.
-- Testes com item fictício injetado no texto do plano (*pin data* do n8n), sem depender de um plano real novo.
-- Gravação testada sempre em cópia da planilha, nunca na lista em uso.
-- Leitor de planos testado com **plano fictício em PDF** (um código existente e um inventado),
-  gerado automaticamente, e com o fluxo publicado recebendo o arquivo sem nenhum clique.
-
 ## 🗺️ Roteiro
 - [x] Ler planos de corte em PDF e a lista de numeração
 - [x] Conferir se cada código já está cadastrado
@@ -268,17 +261,6 @@ Decisões registradas em [`docs/decisoes/`](docs/decisoes/).
 │   ├── testes/                        # leitura do PDF igual à do n8n e conferência com a planilha
 └── docs/decisoes/                     # decisões de arquitetura (ADR)
 ```
-
-## 📜 Histórico
-
-| Data | Etapa |
-|---|---|
-| 2026-12-01 | Fluxo de conferência e cadastro montado e testado em cópia da lista de numeração |
-| 2026-12-03 | Leitor de planos pela pasta da rede: disparo automático, resultado em pastas com relatório, fluxo publicado e testado com plano fictício |
-| 2026-12-03 | Planilha de acompanhamento de planos: busca periódica na pasta do PCP, regra do tipo do corte com alerta amarelo, aba do mês criada sozinha; testada em cópia com 26 planos reais |
-| 2026-12-03 | Planilha de planos ligada: .zip do e-mail, modelo novo de plano, Total do resumo corrigido; simulação de um dia inteiro com 28 planos |
-| 2026-12-03 | Primeiro dia em uso: 16 planos lançados sozinhos, já no layout novo de plano do cliente |
-| 2026-12-03 | Projeto passa a se chamar **Automação PCP**, reunindo as automações dos planos de corte |
 
 ## 🎯 Competências
 Automação de processos com **n8n** · extração de dados de PDF · expressões regulares · integração entre ferramentas (n8n ↔ PowerShell ↔ Excel) · desenho de fluxos com conferência humana.
